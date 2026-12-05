@@ -24,6 +24,18 @@ on:
         description: "Android API levels to test on, comma separated. 29=Android 10, 31=12, 33=13, 34=14, 35=15"
         required: false
         default: "34"
+      depth:
+        description: "standard = about 30 checks. full = about 80 checks (devices, settings, permissions, network, lifecycle, performance, security). Takes longer"
+        required: false
+        default: "standard"
+        type: choice
+        options:
+          - standard
+          - full
+      expected_signature:
+        description: "Optional: the SHA-256 of your real signing certificate. The lab fails if the APK is signed with another key (anti-repackaging)"
+        required: false
+        default: ""
       steps_file:
         description: "Optional: a saved test-steps file in your repo, e.g. tests/steps.txt (see README)"
         required: false
@@ -60,12 +72,12 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import os, json
           v = [x.strip() for x in (os.environ.get('V') or '34').split(',') if x.strip().isdigit()] or ['34']
-          print('matrix=' + json.dumps([int(x) for x in v[:4]]))
+          print('matrix=' + json.dumps([int(x) for x in v[:6]]))
           PY
   test:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -104,9 +116,11 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         if: env.SKIP != '1'
-        timeout-minutes: 28
+        timeout-minutes: 55
         env:
           EXPLORE: ${{ github.event.inputs.explore == 'true' && '1' || '0' }}
+          DEPTH: ${{ github.event.inputs.depth || 'standard' }}
+          EXPECTED_SHA256: ${{ github.event.inputs.expected_signature }}
           STEPS_ALL: ${{ github.event.inputs.steps_all_screens == 'false' && '0' || '1' }}
         with:
           api-level: ${{ matrix.api }}
@@ -158,15 +172,37 @@ jobs:
         with:
           name: results-overview
           path: combined/
+      - name: Record history
+        if: github.event_name != 'pull_request'
+        run: |
+          [ -d artifacts ] || exit 0
+          python3 scripts/history.py artifacts "${{ github.run_id }}" "${{ github.repository }}" || true
+      - name: AI advice (only if you added the OPENROUTER_API_KEY secret)
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          [ -n "$OPENROUTER_API_KEY" ] || { echo "No OPENROUTER_API_KEY secret: skipping AI advice"; exit 0; }
+          N=$(ls -d artifacts/report-api* | sed 's/.*api//' | sort -n | tail -1)
+          python3 scripts/ai_help.py "artifacts/report-api$N/report.md" combined/ai.md || true
+          [ -f combined/ai.md ] && cat combined/ai.md >> "$GITHUB_STEP_SUMMARY" || true
+      - name: Message me (only if you added TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets)
+        env:
+          TG: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          [ -n "$TG" ] && [ -n "$CHAT" ] || { echo "No Telegram secrets: skipping message"; exit 0; }
+          W=$(cat combined/worst.txt 2>/dev/null || echo ?)
+          MSG="APK Test Lab: $W%0A$(grep -E '^\| ' combined/matrix.md | tail -n +3 | tr '\n' ' ' | cut -c1-300)%0A${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+          curl -s "https://api.telegram.org/bot$TG/sendMessage" -d "chat_id=$CHAT" -d "text=$MSG" >/dev/null || true
       - name: Save badge and latest page (not on pull requests)
         if: github.event_name != 'pull_request'
         run: |
           [ -f combined/status.svg ] || exit 0
           mkdir -p badge docs
           cp combined/status.svg badge/status.svg
-          [ -f combined/latest.html ] && cp combined/latest.html docs/latest.html
+          [ -f combined/latest.html ] && cp combined/latest.html docs/latest.html || true
           git config user.name "apk-test-lab"; git config user.email "lab@users.noreply.github.com"
-          git add badge docs
+          git add badge docs history
           git commit -m "Update test badge and latest results page" || exit 0
           git pull --rebase -q origin "${{ github.ref_name }}" || true
           git push || true

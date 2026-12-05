@@ -75,3 +75,29 @@ for k, vals in found.items():
 if not found: out('OK', 'Security: secrets', 'no keys, tokens or private keys found')
 if urls: out('WARN', 'Security: http links', f"{len(urls)} plain-http link(s), e.g. {sorted(urls)[0][:60]}", 'Use https:// links so data cannot be read or changed on the way.')
 else: out('OK', 'Security: http links', 'no plain-http links found')
+
+# ---- extras: servers, trackers, test servers, webview, debug screens ----
+try:
+    z = zipfile.ZipFile(apk)
+    dex = b''.join(z.read(i.filename) for i in z.infolist() if i.filename.endswith('.dex') and i.file_size < 60_000_000)
+    hosts = {}
+    for mm in re.finditer(rb'https?://([A-Za-z0-9.-]{4,60})', dex):
+        h = mm.group(1).decode('latin1').lower()
+        if any(x in h for x in ignore + ('example.com',)) or '.' not in h: continue
+        hosts[h] = hosts.get(h, 0) + 1
+    top = sorted(hosts, key=lambda k: -hosts[k])[:6]
+    out('OK', 'Servers named in the app', ', '.join(top) if top else 'none found in the code')
+    test = [h for h in hosts if re.search(r'(^|[.-])(staging|stage|dev|test|qa|sandbox|uat|local)[.-]', h) or h.endswith('.local') or re.match(r'^\d+\.\d+\.\d+\.\d+$', h)]
+    if test: out('WARN', 'Test servers in the app', 'looks like a test or private server: ' + ', '.join(test[:3]), 'Make sure release builds point to your real server, not a staging or local one.')
+    else: out('OK', 'Test servers in the app', 'none found')
+    trackers = {'com/facebook/ads': 'Facebook Audience Network', 'com/google/android/gms/ads': 'Google AdMob', 'com/appsflyer': 'AppsFlyer', 'com/adjust/sdk': 'Adjust', 'io/branch': 'Branch', 'com/flurry': 'Flurry', 'com/mixpanel': 'Mixpanel', 'com/amplitude': 'Amplitude', 'com/google/firebase/analytics': 'Firebase Analytics', 'com/crashlytics': 'Crashlytics', 'com/unity3d/ads': 'Unity Ads', 'com/applovin': 'AppLovin', 'com/ironsource': 'ironSource', 'com/onesignal': 'OneSignal', 'com/segment/analytics': 'Segment', 'io/sentry': 'Sentry', 'com/bugsnag': 'Bugsnag', 'com/vungle': 'Vungle'}
+    hit = sorted({v for k, v in trackers.items() if k.encode() in dex})
+    out('OK' if not hit else 'WARN', 'Trackers and ad libraries', ', '.join(hit) if hit else 'none found', '' if not hit else 'List these in your privacy policy and the Play data-safety form, and ask for consent where the law requires it.')
+    wv = []
+    if b'addJavascriptInterface' in dex: wv.append('addJavascriptInterface')
+    if b'setAllowUniversalAccessFromFileURLs' in dex: wv.append('allow file access from file URLs')
+    if b'setJavaScriptEnabled' in dex: wv.append('JavaScript on')
+    if b'onReceivedSslError' in dex: wv.append('SSL error handler (check it does not ignore errors)')
+    out('WARN' if wv else 'OK', 'WebView settings', ('uses ' + ', '.join(wv)) if wv else 'no WebView risks found', 'Only enable JavaScript for pages you trust, never ignore SSL errors, and avoid addJavascriptInterface with untrusted pages.' if wv else '')
+except Exception as e:
+    out('OK', 'Servers named in the app', f'could not scan ({e})')

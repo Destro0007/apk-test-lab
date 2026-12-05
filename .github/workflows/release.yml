@@ -1,0 +1,39 @@
+name: Release gate
+on:
+  workflow_dispatch:
+    inputs:
+      apk_file:
+        description: "APK in the apks/ folder to release, e.g. myapp.apk"
+        required: true
+      tag:
+        description: "Release tag to create, e.g. v1.2.0"
+        required: true
+      android_versions:
+        description: "Android API levels the APK must pass on"
+        required: false
+        default: "34"
+permissions:
+  contents: write
+  actions: write
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the tests and wait for the result
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f "apks/${{ github.event.inputs.apk_file }}" || { echo "apks/${{ github.event.inputs.apk_file }} not found"; exit 1; }
+          START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          gh workflow run test.yml --ref "${{ github.ref_name }}" -f "apk_file=${{ github.event.inputs.apk_file }}" -f "android_versions=${{ github.event.inputs.android_versions }}"
+          sleep 25
+          RUN=$(gh run list --workflow test.yml --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[]|select(.createdAt>=\"$START\")]|last|.databaseId")
+          echo "Waiting for test run $RUN"
+          gh run watch "$RUN" --exit-status || { echo "::error::Tests did not pass, so the release is blocked."; exit 1; }
+      - name: Tests passed, create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.event.inputs.tag }}" "apks/${{ github.event.inputs.apk_file }}" --title "${{ github.event.inputs.tag }}" --notes "Released after passing the APK Test Lab."

@@ -37,8 +37,13 @@ if cards: body.append('<div class="grid">' + ''.join(cards) + '</div>')
 shots = []
 for f in sorted(glob.glob(os.path.join(out, '*.png'))):
     n = os.path.basename(f)
-    if n == 'overview.png': continue
+    if n in ('overview.png', 'old-01.png', 'diff-01.png'): continue
     shots.append(f'<figure><img src="data:image/png;base64,{base64.b64encode(open(f,"rb").read()).decode()}"><figcaption>{esc(n[:-4])}</figcaption></figure>')
+slider = ''
+oldp, newp = os.path.join(out, 'old-01.png'), os.path.join(out, '01-opened.png')
+if os.path.exists(oldp) and os.path.exists(newp):
+    b = lambda p: base64.b64encode(open(p, 'rb').read()).decode()
+    slider = f'''<h2>First screen: old vs new</h2><div style="position:relative;width:300px;max-width:100%"><img id="nw" style="width:100%;display:block" src="data:image/png;base64,{b(newp)}"><div id="ol" style="position:absolute;inset:0;overflow:hidden;width:50%"><img style="width:300px;max-width:none;display:block" src="data:image/png;base64,{b(oldp)}"></div></div><input type="range" min="0" max="100" value="50" style="width:300px" oninput="document.getElementById('ol').style.width=this.value+'%'"><p class="li">Left of the line = old version, right = new version. Drag the slider.</p>'''
 vids = [os.path.basename(f) for f in sorted(glob.glob(os.path.join(out, 'video-*.mp4')))]
 vcls = 'bad' if 'FAIL' in verdict else ('warn' if 'warning' in verdict else 'ok')
 page = f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{esc(title)}</title>
@@ -54,7 +59,7 @@ pre{{padding:10px;overflow:auto;font-size:.8em}}.li{{margin:3px 0}}figure{{margi
 figcaption{{font-size:.75em;color:#8f9ba7;text-align:center}}.shots{{display:flex;flex-wrap:wrap;gap:12px}}video{{max-width:100%;width:320px;border-radius:10px;margin:6px}}</style></head><body>
 <h1>{esc(title)}</h1><div class="verdict {vcls}">{esc(verdict) or 'Result'}</div>
 {''.join(body)}
-<h2>Screenshots</h2><div class="shots">{''.join(shots)}</div>
+{slider}<h2>Screenshots</h2><div class="shots">{''.join(shots)}</div>
 {('<h2>Video</h2>' + ''.join(f'<video controls src="{v}"></video>' for v in vids) + '<p class="li">(the video files sit next to this page in the downloaded zip)</p>') if vids else ''}
 </body></html>'''
 open(dest, 'w', encoding='utf-8').write(page)

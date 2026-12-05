@@ -133,6 +133,7 @@ fi
 MEM=$(adb shell dumpsys meminfo "$PKG" | grep -m1 "TOTAL" | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/){print $i; exit}}')
 [ -n "$MEM" ] && { [ "$MEM" -gt 400000 ] && warn "Memory" "$((MEM/1024)) MB used at start (high)" "Shrink or lazy-load big images (use inSampleSize or an image library) and avoid keeping large lists in memory." || ok "Memory" "$((MEM/1024)) MB used at start"; }
 if [ -n "$LIGHT" ]; then
+  shot 01-opened
   printf 'VERSION=%s\nSIZE_KB=%s\nCOLD_MS=%s\nMEM_KB=%s\nFAILS=%s\nWARNS=%s\nLABEL=%s\n' "$VN" "$SIZE" "$TT" "$MEM" "$FAILS" "$WARNS" "$LABEL" > "$OUT/metrics.txt"; exit 0
 fi
 [ -n "$(crashes)" ] && bad "Startup crash" "$(crashes | head -1 | cut -c1-150)" "See the Crash explained section below."
@@ -302,6 +303,9 @@ if [ "$EXPLORE" = "1" ]; then
   NS=$(grep -c -E "^(tap|expect)" "$OUT/generated-steps.txt" 2>/dev/null)
   ok "Auto-explore" "tapped through the app and wrote ${NS:-0} starter steps (download generated-steps.txt)"
 fi
+
+# ---------- 7d. Full depth ----------
+if [ "$DEPTH" = "full" ]; then . scripts/full.sh; fi
 
 # ---------- 8. Stress ----------
 adb logcat -c; launch; sleep 3

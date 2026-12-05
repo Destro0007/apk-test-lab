@@ -1,0 +1,36 @@
+name: Weekly report
+on:
+  schedule:
+    - cron: "30 4 * * 1"   # every Monday, 10:00 in India
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the report and open an issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, datetime
+          hp = 'history/history.json'
+          hist = json.load(open(hp)) if os.path.exists(hp) else []
+          cut = (datetime.datetime.utcnow() - datetime.timedelta(days=7)).strftime('%Y-%m-%d')
+          wk = [e for e in hist if e['time'][:10] >= cut]
+          L = ['## Weekly APK test report', '']
+          if not wk:
+              L.append('No test runs were recorded in the last 7 days.')
+          else:
+              ok = sum(1 for e in wk if e['result'] == 'PASS'); wn = sum(1 for e in wk if e['result'] == 'WARN'); fl = sum(1 for e in wk if e['result'] == 'FAIL')
+              L += [f'{len(wk)} test run(s): {ok} passed, {wn} passed with warnings, {fl} failed.', '', '| App | Android | Version | Result | Problems | Warnings | Start (ms) |', '|---|---|---|---|---|---|---|']
+              for e in wk[-30:]:
+                  L.append(f"| {e['app']} | API {e['api']} | {e['version']} | {e['result']} | {e['fails']} | {e['warns']} | {e['cold_ms']} |")
+              worst = [e for e in wk if e['result'] == 'FAIL']
+              if worst: L += ['', f"Needs attention: {', '.join(sorted({e['app'] for e in worst}))}"]
+          open('weekly.md', 'w').write('\n'.join(L) + '\n')
+          PY
+          gh issue create --title "Weekly APK test report $(date +%F)" --body-file weekly.md || echo "Could not open an issue"
