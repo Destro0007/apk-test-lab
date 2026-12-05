@@ -1,0 +1,66 @@
+name: AI code helper
+on:
+  workflow_dispatch:
+    inputs:
+      request:
+        description: "What should the AI change? e.g. Fix the crash from the latest test report, or Add a dark theme"
+        required: true
+      source_glob:
+        description: "Which source files to show the AI (comma separated). Put your app's source in this repo, e.g. app/src/**"
+        required: false
+        default: "app/src/**,src/**"
+      use_latest_report:
+        description: "Include the latest test report so the AI knows what failed (true/false)"
+        required: false
+        default: "true"
+permissions:
+  contents: write
+  pull-requests: write
+  actions: read
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check for an AI key
+        env:
+          A: ${{ secrets.ANTHROPIC_API_KEY }}
+          O: ${{ secrets.OPENAI_API_KEY }}
+          R: ${{ secrets.OPENROUTER_API_KEY }}
+        run: |
+          if [ -z "$A$O$R" ]; then
+            echo "::error::No AI key. Open Settings → Secrets and variables → Actions → New repository secret and add ANTHROPIC_API_KEY, OPENAI_API_KEY or OPENROUTER_API_KEY. (A Claude or ChatGPT website login cannot be used: those subscriptions do not include API access.)"
+            exit 1
+          fi
+      - name: Get the latest test report
+        if: github.event.inputs.use_latest_report == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          RUN=$(gh run list --workflow test.yml --status completed --limit 1 --json databaseId --jq '.[0].databaseId')
+          [ -n "$RUN" ] && gh run download "$RUN" --pattern 'report-api*' --dir latest-report || true
+          F=$(ls latest-report/*/report.md 2>/dev/null | tail -1)
+          [ -n "$F" ] && cp "$F" latest-report.md || echo "No earlier test report found"
+      - name: Ask the AI and apply its changes
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          REQUEST: ${{ github.event.inputs.request }}
+        run: |
+          printf '%s' "$REQUEST" > request.txt
+          python3 scripts/ai_fix.py request.txt "$( [ -f latest-report.md ] && echo latest-report.md || echo - )" "${{ github.event.inputs.source_glob }}" ai-summary.md
+      - name: Open a pull request with the changes (you review before anything is merged)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "apk-test-lab AI helper"; git config user.email "lab@users.noreply.github.com"
+          B="ai-fix-${{ github.run_id }}"
+          git checkout -q -b "$B"
+          git add -A -- . ':!latest-report' ':!latest-report.md' ':!request.txt' ':!ai-summary.md'
+          git diff --cached --quiet && { echo "The AI made no changes"; exit 0; }
+          git commit -q -m "AI change: ${{ github.event.inputs.request }}"
+          git push -q origin "$B"
+          { echo "Requested: ${{ github.event.inputs.request }}"; echo; cat ai-summary.md; echo; echo "Please review every line before merging. AI changes can be wrong."; } > pr.md
+          gh pr create --title "AI change: $(echo '${{ github.event.inputs.request }}' | cut -c1-60)" --body-file pr.md --base "${{ github.ref_name }}" --head "$B"

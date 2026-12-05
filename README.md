@@ -57,6 +57,13 @@ Set **explore** to `true`. The lab taps through your app (it skips buttons like 
 - **Badge:** after each run `badge/status.svg` is updated. Show it in your README with `![APK tests](badge/status.svg)`.
 - **Results web page:** each run saves `docs/latest.html`. To get a link, open **Settings → Pages**, choose branch `main` and folder `/docs`, then open `https://YOUR-NAME.github.io/YOUR-REPO/latest.html`. (Pages on a private repo needs a paid GitHub plan. Otherwise download `report.html` from Artifacts.)
 
+## AI code helper (bring your own key)
+Run **Actions → AI code helper**, type what you want ("fix the crash from the latest test report", "add a dark theme"), and the AI reads your source files and the latest test report, then opens a **pull request** with its changes. Nothing is merged without you reviewing it.
+- **Login:** a Claude.ai or ChatGPT website login cannot be used, because those subscriptions do not include access for other tools. Instead add **one API key** as a secret: **Settings → Secrets and variables → Actions → New repository secret**, named `ANTHROPIC_API_KEY` (Claude), `OPENAI_API_KEY` (ChatGPT/OpenAI) or `OPENROUTER_API_KEY` (many models, some free). API use is billed per use by that company, except free models on OpenRouter.
+- Keep your app's source in this repo (for example `app/src/`) and set `source_glob` to match it.
+- The AI cannot change workflow files, keystores or APKs. It sees at most about 60 KB of source per request.
+- The same `OPENROUTER_API_KEY` secret also adds an **AI advice** section to every test report.
+
 ## Compare two versions
 Paste the previous APK link in **apk_url_old**. The report adds a table of size, start time, memory, problems and warnings, and marks anything that got worse.
 
