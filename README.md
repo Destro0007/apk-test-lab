@@ -18,7 +18,9 @@ Test any Android APK in a real emulator for **free**, with no installs. You get 
 - Goes to Home and comes back (resume)
 - Opens after clearing all its data (first-run)
 - 600 random taps stress test for crashes and freezes
+- Works with no internet (airplane mode)
 - Shows error lines from the app log
+- **Crash explained:** if the app crashes, the report says in plain words what kind of error it was, where in your code, and the likely cause
 - Optional: your own tap script, with text that must appear
 
 You get a table of passes, warnings and failures, a screenshot of every variation, and one overview image.
@@ -28,6 +30,12 @@ You get a table of passes, warnings and failures, a screenshot of every variatio
 2. In your copy, open **Actions → Test my APK → Run workflow**.
 3. Paste a direct link to your APK in **apk_url**, or upload your APK into the `apks/` folder first and type its name in **apk_file**.
 4. Wait about 6 minutes, open the finished run, and read the **Summary**. Screenshots and the overview image are under **Artifacts** (download the zip).
+
+### Compare two versions
+Paste the link to your previous APK in **apk_url_old**. The report adds a table comparing size, start time, memory and problems, and marks anything that got worse.
+
+### Try it on a broken app
+Run **Build demo sample (crashy)** once from the Actions tab. It puts a deliberately broken `crashy.apk` in the `apks/` folder. Then run **Test my APK** with `apk_file` = `crashy.apk`, taps `Crash_now` and see the crash explained.
 
 ### Optional tap test
 - `taps`: buttons to tap, separated by spaces. Use `_` for a space inside a name, `type:hello` to type text.

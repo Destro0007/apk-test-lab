@@ -6,6 +6,10 @@ on:
         description: "Direct download link of your APK (leave empty to use a file from the apks/ folder)"
         required: false
         default: ""
+      apk_url_old:
+        description: "Optional: link to the OLD version of your APK, to compare start time, memory and size"
+        required: false
+        default: ""
       apk_file:
         description: "Or: name of an APK you uploaded into the apks/ folder, e.g. myapp.apk"
         required: false
@@ -28,7 +32,9 @@ jobs:
         env:
           URL: ${{ github.event.inputs.apk_url }}
           FILE: ${{ github.event.inputs.apk_file }}
+          OLD: ${{ github.event.inputs.apk_url_old }}
         run: |
+          if [ -n "$OLD" ]; then curl -fsSL -o old.apk "$OLD"; fi
           if [ -n "$URL" ]; then curl -fsSL -o app.apk "$URL"
           elif [ -n "$FILE" ]; then cp "apks/$FILE" app.apk
           else echo "Give an apk_url or an apk_file"; exit 1; fi
@@ -47,10 +53,11 @@ jobs:
           ram-size: 3072M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash scripts/test.sh app.apk out "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}"
+          script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}"
       - name: Show report
         if: always()
         run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report produced" >> "$GITHUB_STEP_SUMMARY"
+          [ -f out/compare.md ] && { echo; cat out/compare.md; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

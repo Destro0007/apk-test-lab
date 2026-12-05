@@ -9,7 +9,35 @@ warn(){ say "| ⚠️ | $1 | $2 |"; WARNS=$((WARNS+1)); }
 bad(){ say "| ❌ | $1 | $2 |"; FAILS=$((FAILS+1)); }
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; convert "$OUT/$1.png" -resize 360x "$OUT/$1.png" 2>/dev/null; }
 dump(){ rm -f /tmp/ui.xml; for k in 1 2 3; do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 && break; sleep 1; done; }
-crashes(){ adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3; }
+explain(){ # prints plain-English cause for the newest crash in logcat
+  local blk; blk=$(grep -A14 "FATAL EXCEPTION" /tmp/lastcrash.log 2>/dev/null | head -16)
+  [ -z "$blk" ] && return
+  local exc; exc=$(echo "$blk" | grep -m1 -oE "[A-Za-z.$]+(Exception|Error)[:)]?" | tr -d ':)')
+  local where; where=$(echo "$blk" | grep -m1 "at $PKG" | sed 's/.*at //' | cut -c1-120)
+  local why="The app hit an unexpected error."
+  case "$exc" in
+    *NullPointerException) why="The code used something that was empty (null). Usually a missing value, a view that was not found, or data that was not set up yet. Add a null check or set the value first.";;
+    *ClassNotFoundException|*NoClassDefFoundError) why="A class the app needs is missing from the APK. Check the dependencies and proguard/R8 rules.";;
+    *Resources\$NotFoundException) why="The app asked for a resource (image, text, colour, layout) that does not exist.";;
+    *InflateException) why="A layout file is broken or uses a view that is not available.";;
+    *SecurityException) why="The app tried something it has no permission for. Add the permission to the manifest, or ask the user for it.";;
+    *ActivityNotFoundException) why="The app tried to open a screen that is not declared in the manifest.";;
+    *IllegalStateException) why="The app did something at the wrong time (for example touching a screen that was already closed).";;
+    *IndexOutOfBoundsException) why="The code read past the end of a list.";;
+    *NumberFormatException) why="The app tried to turn text into a number, but the text was not a number (maybe empty).";;
+    *ArithmeticException) why="A maths problem, usually dividing by zero.";;
+    *OutOfMemoryError) why="The app used too much memory (usually large images).";;
+    *NetworkOnMainThreadException) why="The app used the network on the main thread. Move it to a background thread.";;
+    *UnsatisfiedLinkError) why="A native library is missing for this CPU type.";;
+    *BadTokenException) why="The app tried to show a dialog or window when its screen was not ready.";;
+  esac
+  say ""; say "### Crash explained"; say ""
+  say "- **Error type:** \`${exc:-unknown}\`"
+  say "- **Where in your code:** \`${where:-not in your own code}\`"
+  say "- **Likely cause:** $why"
+  say ""; say "<details><summary>Full crash log</summary>"; say ""; say '```'; say "$blk" | cut -c1-200; say '```'; say "</details>"; say ""
+}
+crashes(){ local c; c=$(adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3); [ -n "$c" ] && adb logcat -d > /tmp/lastcrash.log; echo "$c"; }
 focused(){ adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG"; }
 launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1); AAPT="$BT/aapt"
@@ -47,7 +75,7 @@ else ok "Signature" "valid"; fi
 
 # ---------- 2. Install ----------
 adb logcat -c
-if ! adb install -r "$APK" >/tmp/inst.txt 2>&1; then bad "Install" "$(tr '\n' ' ' < /tmp/inst.txt | cut -c1-160)"; say ""; say "**RESULT: FAIL**"; exit 0; fi
+if ! adb install -r -d "$APK" >/tmp/inst.txt 2>&1; then bad "Install" "$(tr '\n' ' ' < /tmp/inst.txt | cut -c1-160)"; say ""; say "**RESULT: FAIL**"; exit 0; fi
 ok "Install" "installed on Android 14 emulator"
 
 # ---------- 3. Launch ----------
@@ -94,8 +122,10 @@ if [ -n "$TAPS" ]; then
     if [ -n "$xy" ]; then adb shell input tap $xy; else warn "Scripted tap" "could not find \"$t\" on screen"; fi
     sleep 1
   done
-  shot 02-after-taps; dump
-  if [ -n "$EXPECT" ]; then
+  shot 02-after-taps
+  if [ -n "$(crashes)" ]; then bad "Your tap script" "the app crashed during your taps"; CRASHED_IN_TAPS=1; fi
+  dump
+  if [ -n "$EXPECT" ] && [ -z "$CRASHED_IN_TAPS" ]; then
     EXPECT="${EXPECT//_/ }"
     if [ ! -s /tmp/ui.xml ]; then warn "Expected text" "could not read the screen, check 02-after-taps.png"
     elif grep -q "text=\"$EXPECT\"" /tmp/ui.xml; then ok "Expected text" "found \"$EXPECT\" after your taps"
@@ -130,6 +160,17 @@ adb logcat -c
 adb shell pm clear "$PKG" >/dev/null 2>&1; sleep 1; launch; sleep 6; shot 08-fresh
 if [ -n "$(crashes)" ]; then bad "Fresh data start" "crashes after clearing data"; elif [ "$(focused)" = "0" ]; then warn "Fresh data start" "did not open after clearing data"; else ok "Fresh data start" "opens fine with no saved data (first-run)"; fi
 
+# ---------- 7b. Offline ----------
+adb logcat -c
+adb shell svc wifi disable >/dev/null 2>&1; adb shell svc data disable >/dev/null 2>&1
+adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; sleep 4
+adb shell pm clear "$PKG" >/dev/null 2>&1; launch; sleep 6; shot 08b-offline
+adb shell monkey -p "$PKG" --throttle 100 --pct-syskeys 0 -s 5 150 >/dev/null 2>&1
+if [ -n "$(crashes)" ]; then bad "Offline (no internet)" "crashed with no connection"
+elif [ "$(focused)" = "0" ]; then warn "Offline (no internet)" "app not in front afterwards"
+else ok "Offline (no internet)" "works without a connection, no crash"; fi
+adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1; adb shell svc wifi enable >/dev/null 2>&1; adb shell svc data enable >/dev/null 2>&1; sleep 3
+
 # ---------- 8. Stress ----------
 adb logcat -c; launch; sleep 3
 adb shell monkey -p "$PKG" --throttle 80 --pct-syskeys 0 -s 11 600 >/tmp/monkey.txt 2>&1
@@ -140,6 +181,12 @@ shot 09-after-stress
 ERRS=$(adb logcat -d -v brief *:E | grep -iE "$PKG|AndroidRuntime" | head -5 | cut -c1-170)
 [ -n "$ERRS" ] && { say ""; say "<details><summary>Error lines from the app log</summary>"; say ""; say '```'; say "$ERRS"; say '```'; say "</details>"; }
 
+# ---------- crash detective ----------
+if [ "$FAILS" -gt 0 ]; then
+  grep -q "FATAL EXCEPTION" /tmp/lastcrash.log 2>/dev/null && explain
+fi
+# ---------- metrics for comparing versions ----------
+printf 'VERSION=%s\nSIZE_KB=%s\nCOLD_MS=%s\nMEM_KB=%s\nFAILS=%s\nWARNS=%s\nLABEL=%s\n' "$VN" "$SIZE" "$TT" "$MEM" "$FAILS" "$WARNS" "$LABEL" > "$OUT/metrics.txt"
 # ---------- contact sheet ----------
 montage "$OUT"/0*.png -tile 5x -geometry 220x+6+6 -background '#101418' "$OUT/overview.png" 2>/dev/null
 
