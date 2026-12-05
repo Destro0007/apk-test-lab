@@ -47,17 +47,20 @@ jobs:
           if [ "${{ github.event_name }}" = "push" ]; then
             FILE=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'apks/*.apk' | head -1 | sed 's#^apks/##')
             echo "Push detected, testing apks/$FILE"
+            if [ -z "$FILE" ]; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "No new or changed APK in this push: nothing to test"; exit 0; fi
           fi
           if [ -n "$URL" ]; then curl -fsSL -o app.apk "$URL"
           elif [ -n "$FILE" ]; then cp "apks/$FILE" app.apk
           else echo "Give an apk_url or an apk_file"; exit 1; fi
           ls -l app.apk
       - name: Tools
+        if: env.SKIP != '1'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
+        if: env.SKIP != '1'
         with:
           api-level: 34
           target: default
@@ -68,16 +71,16 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}" "${{ github.event.inputs.steps_file }}"
       - name: Show report
-        if: always()
+        if: always() && env.SKIP != '1'
         run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report produced" >> "$GITHUB_STEP_SUMMARY"
           [ -f out/compare.md ] && { echo; cat out/compare.md; } >> "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && env.SKIP != '1'
         with:
           name: test-report-and-screenshots
           path: out/
       - name: Pass or fail
-        if: always()
+        if: always() && env.SKIP != '1'
         run: |
           if grep -q "RESULT: FAIL" out/report.md 2>/dev/null; then echo "Test result: FAIL (see the Summary tab)"; exit 1; fi
           grep -q "RESULT:" out/report.md 2>/dev/null || { echo "No result produced"; exit 1; }

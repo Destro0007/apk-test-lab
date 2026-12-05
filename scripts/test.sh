@@ -140,7 +140,7 @@ fi
 # ---------- 5b. Saved test steps ----------
 if [ -n "$STEPS" ] && [ -f "$STEPS" ]; then
   n=0
-  while IFS= read -r line || [ -n "$line" ]; do
+  while IFS= read -r -u 3 line || [ -n "$line" ]; do
     line="${line%$'\r'}"; case "$line" in ''|\#*) continue;; esac
     n=$((n+1)); cmd="${line%% *}"; arg="${line#* }"; [ "$arg" = "$line" ] && arg=""
     nn=$(printf '%02d' $n); label="Step $n: $line"
@@ -163,7 +163,7 @@ if [ -n "$STEPS" ] && [ -f "$STEPS" ]; then
         fi;;
       *) warn "$label" "unknown command \"$cmd\" (use tap, type, wait, back, expect, expect_not)";;
     esac
-  done < "$STEPS"
+  done 3< "$STEPS"
 fi
 
 # ---------- 6. Screen variations ----------
