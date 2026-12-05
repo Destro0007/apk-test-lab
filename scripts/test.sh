@@ -38,7 +38,7 @@ explain(){ # prints plain-English cause for the newest crash in logcat
   say ""; say "<details><summary>Full crash log</summary>"; say ""; say '```'; say "$blk" | cut -c1-200; say '```'; say "</details>"; say ""
 }
 crashes(){ local c; c=$(adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3); [ -n "$c" ] && adb logcat -d > /tmp/lastcrash.log; echo "$c"; }
-focused(){ adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG"; }
+focused(){ local n=0 k; for k in 1 2 3 4; do n=$(adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG"); [ "$n" != "0" ] && break; sleep 2; done; echo "$n"; }
 launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
 BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1); AAPT="$BT/aapt"
 BADGE=$($AAPT dump badging "$APK" 2>/dev/null)
@@ -90,6 +90,9 @@ if [ -n "$TT" ]; then
 fi
 MEM=$(adb shell dumpsys meminfo "$PKG" | grep -m1 "TOTAL" | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/){print $i; exit}}')
 [ -n "$MEM" ] && { [ "$MEM" -gt 400000 ] && warn "Memory" "$((MEM/1024)) MB used at start (high)" || ok "Memory" "$((MEM/1024)) MB used at start"; }
+if [ -n "$LIGHT" ]; then
+  printf 'VERSION=%s\nSIZE_KB=%s\nCOLD_MS=%s\nMEM_KB=%s\nFAILS=%s\nWARNS=%s\nLABEL=%s\n' "$VN" "$SIZE" "$TT" "$MEM" "$FAILS" "$WARNS" "$LABEL" > "$OUT/metrics.txt"; exit 0
+fi
 [ -n "$(crashes)" ] && bad "Startup crash" "$(crashes | head -1 | cut -c1-150)"
 
 # ---------- 4. Accessibility quick scan ----------
@@ -130,7 +133,8 @@ if [ -n "$TAPS" ]; then
     if [ ! -s /tmp/ui.xml ]; then warn "Expected text" "could not read the screen, check 02-after-taps.png"
     elif grep -q "text=\"$EXPECT\"" /tmp/ui.xml; then ok "Expected text" "found \"$EXPECT\" after your taps"
     else bad "Expected text" "\"$EXPECT\" not found after your taps"; fi
-  else ok "Scripted taps" "ran without problems"; fi
+  fi
+  [ -z "$CRASHED_IN_TAPS" ] && [ -z "$EXPECT" ] && ok "Scripted taps" "ran without problems"
 fi
 
 # ---------- 6. Screen variations ----------
