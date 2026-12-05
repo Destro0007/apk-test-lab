@@ -4,7 +4,10 @@ import subprocess, sys, time, re, xml.etree.ElementTree as ET
 pkg, outfile = sys.argv[1], sys.argv[2]
 SKIP = re.compile(r'delete|remove|log ?out|sign ?out|pay|buy|purchase|send|install|uninstall|reset|clear|erase|format|crash|exit|quit|close', re.I)
 def adb(*a):
-    return subprocess.run(['adb', *a], capture_output=True, text=True, stdin=subprocess.DEVNULL).stdout
+    try:
+        return subprocess.run(['adb', *a], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30).stdout
+    except Exception:
+        return ''
 def dump():
     for _ in range(3):
         adb('shell', 'rm', '-f', '/sdcard/ui.xml'); adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml')

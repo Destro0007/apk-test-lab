@@ -104,6 +104,7 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         if: env.SKIP != '1'
+        timeout-minutes: 28
         env:
           EXPLORE: ${{ github.event.inputs.explore == 'true' && '1' || '0' }}
           STEPS_ALL: ${{ github.event.inputs.steps_all_screens == 'false' && '0' || '1' }}

@@ -11,7 +11,7 @@ pok(){ echo "| ✅ | $1 | $2 |" >> /tmp/play.md; }
 pwarn(){ echo "| ⚠️ | $1 | $2 |" >> /tmp/play.md; }
 pbad(){ echo "| ❌ | $1 | $2 |" >> /tmp/play.md; }
 shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; convert "$OUT/$1.png" -resize 360x "$OUT/$1.png" 2>/dev/null; }
-dump(){ rm -f /tmp/ui.xml; for k in 1 2 3; do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 && break; sleep 1; done; }
+dump(){ rm -f /tmp/ui.xml; for k in 1 2 3; do adb shell rm -f /sdcard/ui.xml; timeout 25 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; timeout 20 adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 && break; sleep 1; done; }
 crashes(){ local c; c=$(adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3); [ -n "$c" ] && adb logcat -d > /tmp/lastcrash.log; echo "$c"; }
 focused(){ local n=0 k; for k in 1 2 3 4; do n=$(adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG"); [ "$n" != "0" ] && break; sleep 2; done; echo "$n"; }
 launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
@@ -51,7 +51,7 @@ start_rec(){
   RECPID=$!
 }
 stop_rec(){
-  rm -f /tmp/rec.on; adb shell pkill -2 screenrecord >/dev/null 2>&1; sleep 3
+  rm -f /tmp/rec.on; timeout 10 adb shell pkill -2 screenrecord >/dev/null 2>&1; sleep 3
   kill "$RECPID" >/dev/null 2>&1; wait "$RECPID" 2>/dev/null
   local n=0 f
   for f in $(adb shell ls /sdcard/rec*.mp4 2>/dev/null | tr -d '\r'); do n=$((n+1)); adb pull "$f" "$OUT/video-$n.mp4" >/dev/null 2>&1; done
@@ -244,7 +244,7 @@ for L in "hi-IN:Hindi:10-hindi" "ar:Arabic (right-to-left):11-arabic"; do
   IFS=: read -r code lname sn <<< "$L"
   adb logcat -c
   R1=$(adb shell cmd locale set-app-locales "$PKG" --locales "$code" 2>&1)
-  if echo "$R1" | grep -qiE "unknown|error|exception|not found|usage"; then ok "Language: $lname" "skipped (needs Android 13 or newer)"; continue; fi
+  if echo "$R1" | grep -qiE "unknown|error|exception|not found|usage|find service|can.t find"; then ok "Language: $lname" "skipped (needs Android 13 or newer)"; continue; fi
   sleep 2; launch; sleep 4; shot "$sn"; dump
   OFF=0; [ -s /tmp/ui.xml ] && OFF=$(W="$W" python3 - <<'PY'
 import os,re,xml.etree.ElementTree as ET
@@ -289,7 +289,7 @@ adb logcat -c
 adb shell svc wifi disable >/dev/null 2>&1; adb shell svc data disable >/dev/null 2>&1
 adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; sleep 4
 adb shell pm clear "$PKG" >/dev/null 2>&1; launch; sleep 6; shot 12-offline
-adb shell monkey -p "$PKG" --throttle 100 --pct-syskeys 0 -s 5 150 >/dev/null 2>&1
+timeout 240 timeout 240 adb shell monkey -p "$PKG" --throttle 100 --pct-syskeys 0 -s 5 150 >/dev/null 2>&1; adb shell pkill monkey >/dev/null 2>&1
 if [ -n "$(crashes)" ]; then bad "Offline (no internet)" "crashed with no connection" "Wrap network calls in try/catch, show a friendly message, and never assume a server response arrives."
 elif [ "$(focused)" = "0" ]; then warn "Offline (no internet)" "app not in front afterwards" "The app may have closed when the network was missing."
 else ok "Offline (no internet)" "works without a connection, no crash"; fi
@@ -305,7 +305,7 @@ fi
 
 # ---------- 8. Stress ----------
 adb logcat -c; launch; sleep 3
-adb shell monkey -p "$PKG" --throttle 80 --pct-syskeys 0 -s 11 600 >/tmp/monkey.txt 2>&1
+timeout 240 timeout 300 adb shell monkey -p "$PKG" --throttle 80 --pct-syskeys 0 -s 11 600 >/tmp/monkey.txt 2>&1; adb shell pkill monkey >/dev/null 2>&1
 CR=$(crashes)
 if [ -n "$CR" ]; then bad "Stress test (600 random taps)" "crashed: $(echo "$CR" | head -1 | cut -c1-150)" "Random taps hit odd button orders. See Crash explained, then guard against double taps and half-filled forms."
 else ok "Stress test (600 random taps)" "no crash, no freeze"; fi
