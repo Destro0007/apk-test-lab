@@ -1,3 +1,4 @@
+adb(){ timeout 150 command adb "$@" </dev/null; }
 # Full-depth checks. Sourced by test.sh when DEPTH=full. Uses: ok warn bad crashes focused launch dump shot variant PKG OUT APK PERMS ...
 prog(){ echo "[full $(date +%T)] $*"; }
 probe(){ # name, ok text, fix
