@@ -1,67 +1,73 @@
 # APK Test Lab
 
-Test any Android APK in a real emulator for **free**, with no installs. You get a pass/fail report and screenshots.
+[![APK tests](badge/status.svg)](../../actions)
 
-## What it checks (about 25 checks in one run)
-**About the APK (no phone needed)**
-- Version, size, min and target Android version, debug or release build
-- Permissions, with a warning for sensitive ones (camera, contacts, SMS, location, storage, overlay, install packages)
-- Signature valid or not, and whether it uses the Android debug key
-- Native code (which CPUs it supports)
-- Warns if the target SDK is too old for Google Play
+Test any Android APK in real emulators for **free**, with no installs. You get a clear pass / warning / fail report, screenshots, a video, a results web page and a plain-English fix for every problem.
 
-**Running in an emulator (Android 14)**
-- Installs, opens, and how fast it starts
-- Memory use at start
+## Quick start (about 5 minutes, all on github.com)
+1. Click **Use this template → Create a new repository** (private is fine). Your copy uses your own free GitHub minutes.
+2. In your copy open **Actions → Test my APK → Run workflow**.
+3. Paste a direct link to your APK in **apk_url**, or upload your APK into the `apks/` folder and type its name in **apk_file**.
+4. Wait 6 to 10 minutes, open the finished run and read the **Summary**. Screenshots, the video and `report.html` are under **Artifacts** (download the zip).
+
+Try it first on the demo: run **Build demo sample (crashy)** once, then test `crashy.apk` and watch the crash get explained.
+
+## What it checks (about 30 checks per Android version)
+**About the APK**
+- Version, size, minimum and target Android, debug or release build, CPU types
+- Permissions, with a warning for sensitive ones
+- Signature valid, and whether it uses the Android debug key
+- **Security scan:** secret keys and tokens inside the APK, plain-http links, app data backup on, parts of the app open to other apps
+- **Google Play readiness checklist** (information only): bundle format, target version, 64-bit, release signing, restricted permissions, privacy policy
+
+**In the emulator**
+- Installs, opens, how fast it starts, memory use
 - Missing screen-reader labels (accessibility)
-- Small phone screen, tablet-size screen, landscape, dark mode, and 200% large text, each with a screenshot and a crash check
-- Goes to Home and comes back (resume)
-- Opens after clearing all its data (first-run)
-- 600 random taps stress test for crashes and freezes
-- Works with no internet (airplane mode)
-- Shows error lines from the app log
-- **Crash explained:** if the app crashes, the report says in plain words what kind of error it was, where in your code, and the likely cause
-- Optional: your own tap script, with text that must appear
+- Small phone, tablet, landscape, dark mode and 200% text
+- **Languages:** Hindi and Arabic (right-to-left), with a check for text running off the screen (Android 13 and newer)
+- Smoothness (slow frames), and CPU use while the app is hidden
+- Goes to Home and back, opens after clearing all its data, works offline
+- 600 random taps for crashes and freezes
+- **Crash explained:** if the app crashes, the report names the error, the line of your code, and the likely cause in plain words
 
-You get a table of passes, warnings and failures, a screenshot of every variation, and one overview image.
+You also get a screenshot of each situation, an overview picture, and a **screen video** of the run (several short clips, because changing the screen size restarts the recording).
 
-## How to use it (about 5 minutes, all on github.com)
-1. Click **Use this template → Create a new repository** (a private repo is fine). Your own copy uses your own free GitHub minutes.
-2. In your copy, open **Actions → Test my APK → Run workflow**.
-3. Paste a direct link to your APK in **apk_url**, or upload your APK into the `apks/` folder first and type its name in **apk_file**.
-4. Wait about 6 minutes, open the finished run, and read the **Summary**. Screenshots and the overview image are under **Artifacts** (download the zip).
+## Run on several Android versions
+In **android_versions** type for example `29,34`. Common values: `29` Android 10, `31` Android 12, `33` Android 13, `34` Android 14, `35` Android 15 (up to 4 at once). You get a table with the result for each version. Each version takes its own emulator time.
 
-### Compare two versions
-Paste the link to your previous APK in **apk_url_old**. The report adds a table comparing size, start time, memory and problems, and marks anything that got worse.
-
-### Try it on a broken app
-Run **Build demo sample (crashy)** once from the Actions tab. It puts a deliberately broken `crashy.apk` in the `apks/` folder. Then run **Test my APK** with `apk_file` = `crashy.apk`, taps `Crash_now` and see the crash explained.
-
-### Saved test steps (recommended)
-Write the steps your app should pass in a small text file in your repo, for example `tests/steps.txt`:
+## Saved test steps (recommended)
+Write the steps your app should pass in a text file in your repo, for example `tests/steps.txt`:
 ```
 tap Add a task
 type Buy milk
 tap Add
 expect Buy milk
 ```
-Commands: `tap`, `type`, `wait`, `back`, `expect`, `expect_not`. Every step gets a screenshot (`s-01.png`, `s-02.png` …) and a pass/fail line. If a step fails, the run stops there and tells you why. See `tests/example-steps.txt`.
-Run it from **Actions → Test my APK → Run workflow** and type the file path in **steps_file**.
+Commands: `tap`, `type`, `wait`, `back`, `expect`, `expect_not`. See `tests/example-steps.txt`.
+- Every step gets a pass/fail line and a screenshot. A failing step stops the run and says why.
+- By default your steps also run on a **small phone and a tablet screen** (set `steps_all_screens` to false to turn that off).
+- Run it by typing the file path in **steps_file**.
 
-### Automatic tests on every upload
-Upload or replace an APK in the `apks/` folder and the lab starts by itself. If `tests/steps.txt` exists it is used. The run turns **green (pass)** or **red (fail)** on your commit list, so you can see at a glance whether the latest build is OK.
+### Don't want to write steps? Let the lab explore
+Set **explore** to `true`. The lab taps through your app (it skips buttons like delete, pay and send) and writes a starter `generated-steps.txt` (in Artifacts). Edit it and keep it as `tests/steps.txt`.
 
-### Every warning comes with a fix
-Warnings and failures in the report include a **How to fix** line in plain words.
+## Automatic tests
+- **On every APK upload:** put a new or changed APK in `apks/` and the lab starts by itself. If `tests/steps.txt` exists it is used. The commit turns green or red.
+- **On pull requests:** open a pull request that changes an APK in `apks/` and the lab posts the results table as a comment.
+- **Badge:** after each run `badge/status.svg` is updated. Show it in your README with `![APK tests](badge/status.svg)`.
+- **Results web page:** each run saves `docs/latest.html`. To get a link, open **Settings → Pages**, choose branch `main` and folder `/docs`, then open `https://YOUR-NAME.github.io/YOUR-REPO/latest.html`. (Pages on a private repo needs a paid GitHub plan. Otherwise download `report.html` from Artifacts.)
 
-### Optional tap test
-- `taps`: buttons to tap, separated by spaces. Use `_` for a space inside a name, `type:hello` to type text.
-- `expect`: text that must be on screen after the taps.
-- Example: taps `Bill_amount type:200 Tip_10%`, expect `Total:_220.00`
+## Compare two versions
+Paste the previous APK link in **apk_url_old**. The report adds a table of size, start time, memory, problems and warnings, and marks anything that got worse.
+
+## Optional quick tap test
+`taps` (separated by spaces, `_` for a space, `type:hello` types text) and `expect` (text that must be on screen after). Example: taps `Bill_amount type:200 Tip_10%`, expect `Total:_220.00`.
 
 ## Limits
-- Android 14 emulator, no Google Play services, no camera, no real gamepad or sensors, no real mobile network.
-- Reports problems it can detect. It can't judge whether the app is nice to use, or whether every feature does what you meant.
-- It can't read a screen that redraws constantly (a running stopwatch): check the screenshot then.
+- Android emulators without Google Play services, no camera, no real gamepad, GPS, fingerprint or mobile network.
+- It reports problems it can detect. It cannot judge whether the app is nice to use, or whether every feature does what you meant.
+- The emulator draws in software and is slower than a phone, so smoothness numbers are hints, not verdicts.
+- The language check needs Android 13 or newer; older versions skip it.
+- A screen that redraws constantly (a running stopwatch) cannot be read automatically: check the screenshot.
 - Only test APKs you own or are allowed to test.
-- Free GitHub accounts have a monthly minutes limit; private repos use it up faster.
+- Free GitHub accounts have a monthly minutes limit; private repos use it up faster, and every extra Android version costs more minutes.
