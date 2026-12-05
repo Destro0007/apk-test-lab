@@ -50,5 +50,18 @@
   "cold_ms": 1020,
   "mem_mb": 33,
   "size_mb": 3.0
+ },
+ {
+  "run": "47577981470",
+  "time": "2026-12-05 22:50",
+  "api": "34",
+  "app": "Metro Launcher",
+  "version": "1.0.1",
+  "result": "WARN",
+  "fails": 0,
+  "warns": 34,
+  "cold_ms": 1695,
+  "mem_mb": 47,
+  "size_mb": 5.9
  }
 ]
