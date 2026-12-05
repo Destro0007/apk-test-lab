@@ -1,0 +1,4 @@
+# Demo: the last step makes the demo app crash, so the report explains the crash
+expect Demo app for the test lab
+tap Safe button
+tap Crash now

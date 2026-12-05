@@ -1,5 +1,8 @@
 name: Test my APK
 on:
+  push:
+    paths:
+      - "apks/*.apk"
   workflow_dispatch:
     inputs:
       apk_url:
@@ -12,6 +15,10 @@ on:
         default: ""
       apk_file:
         description: "Or: name of an APK you uploaded into the apks/ folder, e.g. myapp.apk"
+        required: false
+        default: ""
+      steps_file:
+        description: "Optional: a saved test-steps file in your repo, e.g. tests/steps.txt (see README)"
         required: false
         default: ""
       taps:
@@ -28,6 +35,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - name: Get the APK
         env:
           URL: ${{ github.event.inputs.apk_url }}
@@ -35,6 +44,10 @@ jobs:
           OLD: ${{ github.event.inputs.apk_url_old }}
         run: |
           if [ -n "$OLD" ]; then curl -fsSL -o old.apk "$OLD"; fi
+          if [ "${{ github.event_name }}" = "push" ]; then
+            FILE=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'apks/*.apk' | head -1 | sed 's#^apks/##')
+            echo "Push detected, testing apks/$FILE"
+          fi
           if [ -n "$URL" ]; then curl -fsSL -o app.apk "$URL"
           elif [ -n "$FILE" ]; then cp "apks/$FILE" app.apk
           else echo "Give an apk_url or an apk_file"; exit 1; fi
@@ -53,7 +66,7 @@ jobs:
           ram-size: 3072M
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
-          script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}"
+          script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}" "${{ github.event.inputs.steps_file }}"
       - name: Show report
         if: always()
         run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report produced" >> "$GITHUB_STEP_SUMMARY"
@@ -63,3 +76,9 @@ jobs:
         with:
           name: test-report-and-screenshots
           path: out/
+      - name: Pass or fail
+        if: always()
+        run: |
+          if grep -q "RESULT: FAIL" out/report.md 2>/dev/null; then echo "Test result: FAIL (see the Summary tab)"; exit 1; fi
+          grep -q "RESULT:" out/report.md 2>/dev/null || { echo "No result produced"; exit 1; }
+          echo "Test result: PASS"

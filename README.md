@@ -37,6 +37,23 @@ Paste the link to your previous APK in **apk_url_old**. The report adds a table 
 ### Try it on a broken app
 Run **Build demo sample (crashy)** once from the Actions tab. It puts a deliberately broken `crashy.apk` in the `apks/` folder. Then run **Test my APK** with `apk_file` = `crashy.apk`, taps `Crash_now` and see the crash explained.
 
+### Saved test steps (recommended)
+Write the steps your app should pass in a small text file in your repo, for example `tests/steps.txt`:
+```
+tap Add a task
+type Buy milk
+tap Add
+expect Buy milk
+```
+Commands: `tap`, `type`, `wait`, `back`, `expect`, `expect_not`. Every step gets a screenshot (`s-01.png`, `s-02.png` …) and a pass/fail line. If a step fails, the run stops there and tells you why. See `tests/example-steps.txt`.
+Run it from **Actions → Test my APK → Run workflow** and type the file path in **steps_file**.
+
+### Automatic tests on every upload
+Upload or replace an APK in the `apks/` folder and the lab starts by itself. If `tests/steps.txt` exists it is used. The run turns **green (pass)** or **red (fail)** on your commit list, so you can see at a glance whether the latest build is OK.
+
+### Every warning comes with a fix
+Warnings and failures in the report include a **How to fix** line in plain words.
+
 ### Optional tap test
 - `taps`: buttons to tap, separated by spaces. Use `_` for a space inside a name, `type:hello` to type text.
 - `expect`: text that must be on screen after the taps.

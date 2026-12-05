@@ -1,0 +1,15 @@
+# Your saved test steps. One step per line. Lines starting with # are ignored.
+#
+#   tap <text>          tap a button or item showing this text (or accessibility label)
+#   type <text>         type text into the field that is focused (tap the field first)
+#   wait <seconds>      pause
+#   back                press the Back button
+#   expect <text>       the screen must contain this text
+#   expect_not <text>   the screen must NOT contain this text
+#
+# Example for a to-do app:
+# tap Add a task
+# type Buy milk
+# tap Add
+# expect Buy milk
+# expect 1 of 1 left

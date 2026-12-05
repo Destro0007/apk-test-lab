@@ -1,0 +1,6 @@
+# Demo: steps that should all pass on apks/crashy.apk
+expect Demo app for the test lab
+tap Safe button
+wait 1
+expect Crash now
+expect_not Welcome back
