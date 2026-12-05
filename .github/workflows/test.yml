@@ -1,0 +1,58 @@
+name: Test my APK
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: "Direct download link of your APK (leave empty to use a file from the apks/ folder)"
+        required: false
+        default: ""
+      apk_file:
+        description: "Or: name of an APK you uploaded into the apks/ folder, e.g. myapp.apk"
+        required: false
+        default: ""
+      taps:
+        description: "Optional buttons to tap, separated by spaces (use _ for a space; type:text types text). e.g. 7 + 8 ="
+        required: false
+        default: ""
+      expect:
+        description: "Optional text that must be on screen after the taps"
+        required: false
+        default: ""
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the APK
+        env:
+          URL: ${{ github.event.inputs.apk_url }}
+          FILE: ${{ github.event.inputs.apk_file }}
+        run: |
+          if [ -n "$URL" ]; then curl -fsSL -o app.apk "$URL"
+          elif [ -n "$FILE" ]; then cp "apks/$FILE" app.apk
+          else echo "Give an apk_url or an apk_file"; exit 1; fi
+          ls -l app.apk
+      - name: Tools
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq imagemagick >/dev/null
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 3072M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: bash scripts/test.sh app.apk out "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}"
+      - name: Show report
+        if: always()
+        run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report produced" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-report-and-screenshots
+          path: out/
