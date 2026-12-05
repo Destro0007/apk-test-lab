@@ -221,7 +221,7 @@ prog "H. Security at run time"
 # ===== H. Security at run time =====
 launch; sleep 2
 adb exec-out screencap -p > /tmp/secure.png 2>/dev/null
-M=$(identify -format '%[fx:mean]' /tmp/secure.png 2>/dev/null)
+M=$(convert /tmp/secure.png -colorspace Gray -format '%[fx:mean]' info: 2>/dev/null)
 if [ -z "$M" ]; then ok "Screenshot protection" "could not check on this emulator"
 elif [ "$M" = "0" ]; then ok "Screenshot protection" "the screen is blocked from screenshots (FLAG_SECURE). Good for banking or private screens, but this also stops test screenshots."
 else ok "Screenshot protection" "screenshots are allowed. If the app shows passwords, payments or private data, consider FLAG_SECURE on those screens."; fi
