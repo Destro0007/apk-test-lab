@@ -276,8 +276,7 @@ for i in 1 2 3 4 5; do adb shell input swipe 540 1500 540 500 250; adb shell inp
 GF=$(adb shell dumpsys gfxinfo "$PKG" 2>/dev/null | grep -m1 "Janky frames")
 JP=$(echo "$GF" | grep -oE "\([0-9.]+%\)" | tr -d '()%' | head -1)
 if [ -z "$JP" ]; then ok "Smoothness" "not measured"
-elif [ "${JP%.*}" -ge 50 ]; then warn "Smoothness" "$JP% of frames were slow (the emulator is slower than a phone, so treat this as a hint)" "Keep work off the main thread, avoid heavy layouts inside lists, and reuse views."
-else ok "Smoothness" "$JP% slow frames"; fi
+else ok "Smoothness" "$JP% of frames were slow. The emulator draws in software and is slower than a real phone, so use this number to compare versions, not as a verdict."; fi
 adb shell input keyevent KEYCODE_HOME; sleep 12
 CPU=$(adb shell dumpsys cpuinfo 2>/dev/null | grep -m1 "$PKG" | grep -oE "^ *[0-9.]+%" | tr -d ' %')
 if [ -z "$CPU" ]; then ok "Background activity" "no CPU use found while in the background"

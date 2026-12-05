@@ -116,6 +116,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}" "${{ github.event.inputs.steps_file }}"
+      - name: List result files
+        if: always() && env.SKIP != '1'
+        run: ls -l out | head -60
       - name: Make results page
         if: always() && env.SKIP != '1'
         run: |

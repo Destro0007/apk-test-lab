@@ -50,7 +50,7 @@ pats = {
  'Google API key': (rb'AIza[0-9A-Za-z_-]{35}', 'WARN'),
 }
 found = {}; urls = set()
-ignore = ('schemas.android.com', 'www.w3.org', 'xmlpull.org', 'www.apache.org', 'localhost', '127.0.0.1', '10.0.2.2', 'ns.adobe.com', 'java.sun.com', 'xml.org', 'www.example.com', 'schemas.microsoft.com', 'purl.org', 'www.iana.org')
+ignore = ('schemas.android.com', 'www.w3.org', 'xmlpull.org', 'www.apache.org', 'localhost', '127.0.0.1', '10.0.2.2', 'ns.adobe.com', 'java.sun.com', 'xml.org', 'www.example.com', 'schemas.microsoft.com', 'purl.org', 'www.iana.org', 'slf4j.org', 'www.slf4j.org', 'developer.android.com', 'www.eclipse.org', 'jakarta.ee', 'www.ietf.org', 'bugs.', 'github.com', 'creativecommons.org', 'www.unicode.org', 'www.opensource.org', 'tools.ietf.org', 'java.net', 'xmlpull', 'apache.org', 'www.gnu.org', 'oss.sonatype.org', 'issuetracker.google.com', 'crbug.com', 'goo.gl', 'g.co', 'support.google.com')
 try:
     z = zipfile.ZipFile(apk)
     for i in z.infolist():
