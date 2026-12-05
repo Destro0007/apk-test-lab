@@ -37,5 +37,18 @@
   "cold_ms": 1487,
   "mem_mb": 33,
   "size_mb": 3.0
+ },
+ {
+  "run": "47574250460",
+  "time": "2026-12-05 22:11",
+  "api": "34",
+  "app": "Crashy Demo",
+  "version": "1.0",
+  "result": "FAIL",
+  "fails": 1,
+  "warns": 30,
+  "cold_ms": 1020,
+  "mem_mb": 33,
+  "size_mb": 3.0
  }
 ]
