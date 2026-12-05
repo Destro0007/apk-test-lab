@@ -1,4 +1,5 @@
 # Full-depth checks. Sourced by test.sh when DEPTH=full. Uses: ok warn bad crashes focused launch dump shot variant PKG OUT APK PERMS ...
+prog(){ echo "[full $(date +%T)] $*"; }
 probe(){ # name, ok text, fix
   if [ -n "$(crashes)" ]; then bad "$1" "crashed: $(crashes | head -1 | cut -c40-150)" "$3"
   elif [ "$(focused)" = "0" ]; then warn "$1" "app not in front afterwards" "$3"
@@ -15,7 +16,7 @@ reset_all(){
   adb shell settings put system time_12_24 12 >/dev/null 2>&1
   adb shell cmd overlay disable com.android.internal.display.cutout.emulation.double >/dev/null 2>&1
   adb shell rm -f /data/local/tmp/fill >/dev/null 2>&1
-  adb emu network speed full >/dev/null 2>&1; adb emu network delay none >/dev/null 2>&1
+  timeout 15 adb emu network speed full >/dev/null 2>&1; timeout 15 adb emu network delay none >/dev/null 2>&1
   adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1; adb shell svc wifi enable >/dev/null 2>&1; adb shell svc data enable >/dev/null 2>&1
 }
 amstart(){ adb shell am start -W -n "$ACT" 2>/dev/null | tr -d '\r'; }
@@ -23,6 +24,7 @@ totaltime(){ echo "$1" | sed -n 's/.*TotalTime: *\([0-9]*\).*/\1/p'; }
 
 say "| ℹ️ | **Full depth checks start here** | about 50 extra checks follow |"
 
+prog "A. Visual"
 # ===== A. Visual =====
 launch; sleep 4; dump
 DENS=$(adb shell wm density | grep -oE "[0-9]+" | tail -1)
@@ -63,6 +65,7 @@ if [ -n "$SD" ] && awk "BEGIN{exit !($SD < 0.012)}"; then warn "Blank screen" "t
 variant "Camera notch / cutout" "adb shell cmd overlay enable com.android.internal.display.cutout.emulation.double" 20-cutout
 adb shell cmd overlay disable com.android.internal.display.cutout.emulation.double >/dev/null 2>&1
 
+prog "B. Devices and screens"
 # ===== B. Devices and screens =====
 for v in "Foldable (folded)|904x2208|420|21-fold-closed" "Foldable (unfolded)|1768x2208|420|22-fold-open" "Very small old phone|320x480|160|23-tiny" "Very tall 21:9 phone|1080x2520|420|24-tall" "Landscape tablet|2560x1600|320|25-tablet-land" "Low density (120 dpi)|720x1280|120|26-dens120" "Extra-high density (640 dpi)|1440x2960|640|27-dens640" "Display size: large|1080x2340|560|28-dispsize"; do
   IFS='|' read -r vn vs vd vp <<< "$v"
@@ -74,6 +77,7 @@ adb shell settings put secure font_weight_adjustment 0 >/dev/null 2>&1
 variant "Keyboard open" "adb shell input tap 540 1200; adb shell input text hello" 2a-keyboard
 adb shell input keyevent KEYCODE_BACK
 
+prog "C. System settings"
 # ===== C. System settings =====
 variant "Battery saver on" "adb shell settings put global low_power 1" 2b-battery
 adb shell settings put global low_power 0 >/dev/null 2>&1
@@ -93,15 +97,20 @@ adb shell settings put global always_finish_activities 0 >/dev/null 2>&1
 adb logcat -c; launch; sleep 3; adb shell input keyevent KEYCODE_HOME; sleep 1
 adb shell am send-trim-memory "$PKG" COMPLETE >/dev/null 2>&1; adb shell am kill "$PKG" >/dev/null 2>&1; sleep 2; launch; sleep 4
 probe "Low memory (system kills the app)" "comes back cleanly after the system freed its memory" "Restore state when the process is recreated; do not keep important data only in static variables."
+prog "low storage"
 FREE=$(adb shell df /data 2>/dev/null | tail -1 | awk '{print $4}')
 if [ -n "$FREE" ] && [ "$FREE" -gt 200000 ] 2>/dev/null; then
-  adb logcat -c; adb shell "fallocate -l $((FREE-60000))K /data/local/tmp/fill" >/dev/null 2>&1 || adb shell "dd if=/dev/zero of=/data/local/tmp/fill bs=1048576 count=$(((FREE-60000)/1024))" >/dev/null 2>&1
-  adb shell pm clear "$PKG" >/dev/null 2>&1; launch; sleep 5
-  timeout 120 adb shell monkey -p "$PKG" --throttle 120 --pct-syskeys 0 -s 22 80 >/dev/null 2>&1; adb shell pkill monkey >/dev/null 2>&1
-  probe "Almost no storage left" "no crash when the phone is nearly full" "Catch IOException/SQLiteFullException when saving, and tell the user to free some space."
-  adb shell rm -f /data/local/tmp/fill >/dev/null 2>&1
-else ok "Almost no storage left" "skipped (could not fill the emulator disk)"; fi
+  FILL=$((FREE-80000)); [ "$FILL" -gt 1500000 ] && FILL=1500000
+  adb logcat -c; timeout 90 adb shell "fallocate -l ${FILL}K /data/local/tmp/fill" >/dev/null 2>&1
+  if adb shell ls /data/local/tmp/fill >/dev/null 2>&1; then
+    adb shell pm clear "$PKG" >/dev/null 2>&1; launch; sleep 5
+    timeout 120 adb shell monkey -p "$PKG" --throttle 120 --pct-syskeys 0 -s 22 80 >/dev/null 2>&1; adb shell pkill monkey >/dev/null 2>&1
+    probe "Little storage left" "no crash while the phone's storage is nearly used up" "Catch IOException/SQLiteFullException when saving, and tell the user to free some space."
+    adb shell rm -f /data/local/tmp/fill >/dev/null 2>&1
+  else ok "Little storage left" "skipped (this emulator cannot reserve disk space)"; fi
+else ok "Little storage left" "skipped (not enough free space to test)"; fi
 
+prog "D. Permissions"
 # ===== D. Permissions =====
 RT=$(echo "$PERMS" | grep -E "^(CAMERA|RECORD_AUDIO|READ_CONTACTS|WRITE_CONTACTS|READ_CALENDAR|WRITE_CALENDAR|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|ACCESS_BACKGROUND_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|READ_MEDIA_IMAGES|READ_MEDIA_VIDEO|READ_MEDIA_AUDIO|POST_NOTIFICATIONS|READ_PHONE_STATE|CALL_PHONE|READ_SMS|SEND_SMS|BODY_SENSORS|ACTIVITY_RECOGNITION|BLUETOOTH_CONNECT|BLUETOOTH_SCAN|NEARBY_WIFI_DEVICES|READ_CALL_LOG)$")
 if [ -z "$RT" ]; then ok "Permissions refused" "the app asks for no runtime permissions"; ok "Permission prompts at launch" "none"
@@ -115,12 +124,13 @@ else
   probe "Permissions refused" "no crash with all $(echo $RT | wc -w) runtime permission(s) refused" "Check the grant result (checkSelfPermission / the permission launcher result) and show a friendly explanation when it is denied."
 fi
 
+prog "E. Network"
 # ===== E. Network =====
-adb logcat -c; adb emu network speed edge >/dev/null 2>&1; adb emu network delay gprs >/dev/null 2>&1
+adb logcat -c; timeout 15 adb emu network speed edge >/dev/null 2>&1; timeout 15 adb emu network delay gprs >/dev/null 2>&1
 adb shell pm clear "$PKG" >/dev/null 2>&1; launch; sleep 8
 timeout 150 adb shell monkey -p "$PKG" --throttle 150 --pct-syskeys 0 -s 24 100 >/dev/null 2>&1; adb shell pkill monkey >/dev/null 2>&1
 probe "Very slow internet (2G speed)" "no crash on a slow connection" "Show a loading state, use time-outs, and never block the main thread waiting for the network."
-adb emu network speed full >/dev/null 2>&1; adb emu network delay none >/dev/null 2>&1
+timeout 15 adb emu network speed full >/dev/null 2>&1; timeout 15 adb emu network delay none >/dev/null 2>&1
 adb logcat -c; launch; sleep 2
 ( for i in 1 2 3 4 5; do adb shell cmd connectivity airplane-mode enable >/dev/null 2>&1; sleep 3; adb shell cmd connectivity airplane-mode disable >/dev/null 2>&1; sleep 3; done ) &
 NETPID=$!
@@ -130,6 +140,7 @@ probe "Internet cuts in and out" "no crash while the connection keeps dropping" 
 adb logcat -c; launch; sleep 2; adb shell svc wifi disable >/dev/null 2>&1; sleep 2; adb shell svc data enable >/dev/null 2>&1; sleep 3; adb shell svc wifi enable >/dev/null 2>&1; sleep 3
 probe "Wi-Fi to mobile data switch" "no crash when switching network type" "Do not tie a long request to one network: retry on failure."
 
+prog "F. Lifecycle"
 # ===== F. Lifecycle =====
 adb logcat -c
 for r in 1 2 3 0; do adb shell settings put system user_rotation $r; sleep 2; done
@@ -138,7 +149,7 @@ adb logcat -c; adb shell am force-stop "$PKG"; sleep 1; launch; sleep 4
 probe "Swiped away from recents, reopened" "reopens normally" "Do not depend on state that only lives in memory."
 adb logcat -c; adb shell input keyevent KEYCODE_HOME; sleep 2; adb shell input keyevent 26; sleep 2; adb shell input keyevent 26; sleep 1; adb shell wm dismiss-keyguard >/dev/null 2>&1; adb shell input keyevent 82; sleep 2; launch; sleep 3
 probe "Screen locked and unlocked" "survives the screen turning off and on" "Release and re-acquire resources in onStop/onStart (camera, sensors, media)."
-adb logcat -c; launch; sleep 2; adb emu gsm call 5551234 >/dev/null 2>&1; sleep 4; adb emu gsm cancel 5551234 >/dev/null 2>&1; sleep 2
+adb logcat -c; launch; sleep 2; timeout 15 adb emu gsm call 5551234 >/dev/null 2>&1; sleep 4; timeout 15 adb emu gsm cancel 5551234 >/dev/null 2>&1; sleep 2
 probe "Incoming phone call" "survives a call arriving while it is open" "Pause audio, video and games in onPause and resume afterwards."
 if [ -f old.apk ]; then
   adb shell pm uninstall "$PKG" >/dev/null 2>&1
@@ -166,6 +177,7 @@ if grep -q '^HOME|1' /tmp/minfo.txt; then
   probe "Works as the home screen (launcher)" "set as home, Home button works, no crash" "Handle the HOME intent in a singleTask/singleInstance activity and recover from being relaunched."
 fi
 
+prog "G. Performance and size"
 # ===== G. Performance and size =====
 TS=""; N=0; SUM=0
 for i in 1 2 3 4 5; do adb shell am force-stop "$PKG"; sleep 1; t=$(totaltime "$(amstart)"); [ -n "$t" ] && { SUM=$((SUM+t)); N=$((N+1)); TS="$TS $t"; }; sleep 2; done
@@ -204,6 +216,7 @@ if [ "$LARGEST" = "images" ] && [ "$PCT" -gt 40 ]; then warn "What makes the APK
 elif [ "$LARGEST" = "native libraries" ] && [ "$PCT" -gt 60 ]; then warn "What makes the APK big" "$SZ1. Biggest files: $SZ3" "Ship an app bundle (.aab) so each phone only gets its own CPU type, or use abiFilters."
 else ok "What makes the APK big" "$SZ1. Biggest files: $SZ3"; fi
 
+prog "H. Security at run time"
 # ===== H. Security at run time =====
 LK=$(adb logcat -d 2>/dev/null | grep -iE "(password|passwd|secret|api[_-]?key|bearer|authorization)[\"']? *[=:]" | grep -v "$PKG.*Resources" | head -3 | cut -c1-140)
 [ -n "$LK" ] && warn "Sensitive data in the log" "log lines that look like secrets: $(echo "$LK" | head -1)" "Never log passwords, tokens or personal data. Remove those Log calls (or strip them in release with R8)." || ok "Sensitive data in the log" "no passwords or keys seen in the app log"
@@ -215,6 +228,7 @@ if [ -n "$EXPECTED_SHA256" ]; then
   [ "$GOT" = "$(echo "$EXPECTED_SHA256" | tr 'A-F' 'a-f' | tr -d ': ')" ] && ok "Signature matches the expected one" "same signing key as your reference" || bad "Signature matches the expected one" "the signing key is different from the one you expected ($GOT)" "This APK may be modified or repackaged. Rebuild it from your own source and keys."
 fi
 
+prog "I. Input: gestures, keys, gamepad"
 # ===== I. Input: gestures, keys, gamepad =====
 adb logcat -c; launch; sleep 2
 adb shell input swipe 540 1200 540 1200 2500; adb shell input swipe 200 1500 900 600 600; adb shell input swipe 900 600 200 1500 150
