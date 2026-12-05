@@ -1,1 +1,15 @@
-[]
+[
+ {
+  "run": "47517127184",
+  "time": "2026-12-05 12:50",
+  "api": "34",
+  "app": "?",
+  "version": "?",
+  "result": "FAIL",
+  "fails": 1,
+  "warns": 0,
+  "cold_ms": null,
+  "mem_mb": null,
+  "size_mb": null
+ }
+]
