@@ -78,3 +78,6 @@ Paste the previous APK link in **apk_url_old**. The report adds a table of size,
 - A screen that redraws constantly (a running stopwatch) cannot be read automatically: check the screenshot.
 - Only test APKs you own or are allowed to test.
 - Free GitHub accounts have a monthly minutes limit; private repos use it up faster, and every extra Android version costs more minutes.
+
+## Full depth extras
+Set `depth` to `full` for about 50 more checks, including links that open the app, low storage, and whether the screen blocks screenshots (FLAG_SECURE).

@@ -219,6 +219,12 @@ else ok "What makes the APK big" "$SZ1. Biggest files: $SZ3"; fi
 
 prog "H. Security at run time"
 # ===== H. Security at run time =====
+launch; sleep 2
+if adb exec-out screencap -p > /tmp/secure.png 2>/dev/null && [ -s /tmp/secure.png ]; then
+  M=$(identify -format '%[fx:mean]' /tmp/secure.png 2>/dev/null)
+  if [ "$M" = "0" ]; then ok "Screenshot protection" "the screen is blocked from screenshots (FLAG_SECURE). Good for banking or private screens, but this also stops test screenshots."
+  else ok "Screenshot protection" "screenshots are allowed. If the app shows passwords, payments or private data, consider FLAG_SECURE on those screens."; fi
+fi
 LK=$(adb logcat -d 2>/dev/null | grep -iE "(password|passwd|secret|api[_-]?key|bearer|authorization)[\"']? *[=:]" | grep -v "$PKG.*Resources" | head -3 | cut -c1-140)
 [ -n "$LK" ] && warn "Sensitive data in the log" "log lines that look like secrets: $(echo "$LK" | head -1)" "Never log passwords, tokens or personal data. Remove those Log calls (or strip them in release with R8)." || ok "Sensitive data in the log" "no passwords or keys seen in the app log"
 SV=$("$BT/apksigner" verify -v "$APK" 2>&1)
