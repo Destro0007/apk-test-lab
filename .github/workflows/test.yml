@@ -3,24 +3,39 @@ on:
   push:
     paths:
       - "apks/*.apk"
+  pull_request:
+    paths:
+      - "apks/*.apk"
   workflow_dispatch:
     inputs:
       apk_url:
         description: "Direct download link of your APK (leave empty to use a file from the apks/ folder)"
         required: false
         default: ""
-      apk_url_old:
-        description: "Optional: link to the OLD version of your APK, to compare start time, memory and size"
-        required: false
-        default: ""
       apk_file:
         description: "Or: name of an APK you uploaded into the apks/ folder, e.g. myapp.apk"
         required: false
         default: ""
+      apk_url_old:
+        description: "Optional: link to the OLD version of your APK, to compare start time, memory and size"
+        required: false
+        default: ""
+      android_versions:
+        description: "Android API levels to test on, comma separated. 29=Android 10, 31=12, 33=13, 34=14, 35=15"
+        required: false
+        default: "34"
       steps_file:
         description: "Optional: a saved test-steps file in your repo, e.g. tests/steps.txt (see README)"
         required: false
         default: ""
+      steps_all_screens:
+        description: "Also run your steps on a small phone and a tablet screen (true/false)"
+        required: false
+        default: "true"
+      explore:
+        description: "true = the lab taps through the app and writes a starter steps file for you"
+        required: false
+        default: "false"
       taps:
         description: "Optional buttons to tap, separated by spaces (use _ for a space; type:text types text). e.g. 7 + 8 ="
         required: false
@@ -29,25 +44,53 @@ on:
         description: "Optional text that must be on screen after the taps"
         required: false
         default: ""
+permissions:
+  contents: write
+  pull-requests: write
 jobs:
-  test:
+  plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          V: ${{ github.event.inputs.android_versions }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, json
+          v = [x.strip() for x in (os.environ.get('V') or '34').split(',') if x.strip().isdigit()] or ['34']
+          print('matrix=' + json.dumps([int(x) for x in v[:4]]))
+          PY
+  test:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Get the APK
         env:
           URL: ${{ github.event.inputs.apk_url }}
           FILE: ${{ github.event.inputs.apk_file }}
           OLD: ${{ github.event.inputs.apk_url_old }}
+          BASE: ${{ github.base_ref }}
         run: |
           if [ -n "$OLD" ]; then curl -fsSL -o old.apk "$OLD"; fi
           if [ "${{ github.event_name }}" = "push" ]; then
             FILE=$(git diff --name-only --diff-filter=AM HEAD~1 HEAD -- 'apks/*.apk' | head -1 | sed 's#^apks/##')
-            echo "Push detected, testing apks/$FILE"
-            if [ -z "$FILE" ]; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "No new or changed APK in this push: nothing to test"; exit 0; fi
+          elif [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch -q origin "$BASE"
+            FILE=$(git diff --name-only --diff-filter=AM "origin/$BASE...HEAD" -- 'apks/*.apk' | head -1 | sed 's#^apks/##')
+          fi
+          if [ "${{ github.event_name }}" != "workflow_dispatch" ]; then
+            echo "Testing apks/$FILE"
+            if [ -z "$FILE" ]; then echo "SKIP=1" >> "$GITHUB_ENV"; echo "No new or changed APK: nothing to test"; exit 0; fi
           fi
           if [ -n "$URL" ]; then curl -fsSL -o app.apk "$URL"
           elif [ -n "$FILE" ]; then cp "apks/$FILE" app.apk
@@ -61,8 +104,11 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         if: env.SKIP != '1'
+        env:
+          EXPLORE: ${{ github.event.inputs.explore == 'true' && '1' || '0' }}
+          STEPS_ALL: ${{ github.event.inputs.steps_all_screens == 'false' && '0' || '1' }}
         with:
-          api-level: 34
+          api-level: ${{ matrix.api }}
           target: default
           arch: x86_64
           profile: pixel_5
@@ -70,14 +116,15 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
           script: bash scripts/run-all.sh "${{ github.event.inputs.taps }}" "${{ github.event.inputs.expect }}" "${{ github.event.inputs.steps_file }}"
-      - name: Show report
+      - name: Make results page
         if: always() && env.SKIP != '1'
-        run: cat out/report.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "No report produced" >> "$GITHUB_STEP_SUMMARY"
-          [ -f out/compare.md ] && { echo; cat out/compare.md; } >> "$GITHUB_STEP_SUMMARY" || true
+        run: |
+          python3 scripts/make_html.py out out/report.html || true
+          { echo "# Android API ${{ matrix.api }}"; cat out/report.md 2>/dev/null || echo "No report produced"; [ -f out/compare.md ] && { echo; cat out/compare.md; } || true; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && env.SKIP != '1'
         with:
-          name: test-report-and-screenshots
+          name: report-api${{ matrix.api }}
           path: out/
       - name: Pass or fail
         if: always() && env.SKIP != '1'
@@ -85,3 +132,48 @@ jobs:
           if grep -q "RESULT: FAIL" out/report.md 2>/dev/null; then echo "Test result: FAIL (see the Summary tab)"; exit 1; fi
           grep -q "RESULT:" out/report.md 2>/dev/null || { echo "No result produced"; exit 1; }
           echo "Test result: PASS"
+  summary:
+    needs: test
+    if: always() && needs.test.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          path: artifacts
+          pattern: report-api*
+      - name: Combine results, badge and page
+        run: |
+          [ -d artifacts ] || { echo "Nothing to combine"; exit 0; }
+          python3 scripts/aggregate.py artifacts combined
+          cat combined/matrix.md >> "$GITHUB_STEP_SUMMARY"
+          N=$(ls -d artifacts/report-api* | sed 's/.*api//' | sort -n | tail -1)
+          [ -f "artifacts/report-api$N/report.html" ] && cp "artifacts/report-api$N/report.html" combined/latest.html || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results-overview
+          path: combined/
+      - name: Save badge and latest page (not on pull requests)
+        if: github.event_name != 'pull_request'
+        run: |
+          [ -f combined/status.svg ] || exit 0
+          mkdir -p badge docs
+          cp combined/status.svg badge/status.svg
+          [ -f combined/latest.html ] && cp combined/latest.html docs/latest.html
+          git config user.name "apk-test-lab"; git config user.email "lab@users.noreply.github.com"
+          git add badge docs
+          git commit -m "Update test badge and latest results page" || exit 0
+          git pull --rebase -q origin "${{ github.ref_name }}" || true
+          git push || true
+      - name: Comment on the pull request
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f combined/matrix.md ] || exit 0
+          { echo "### APK Test Lab"; echo; cat combined/matrix.md; echo; echo "Full report, screenshots and video: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"; } > comment.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file comment.md || true
+      - name: Final verdict
+        run: |
+          [ -f combined/worst.txt ] && [ "$(cat combined/worst.txt)" = "FAIL" ] && { echo "At least one Android version failed"; exit 1; } || echo "OK"
