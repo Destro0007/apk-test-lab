@@ -2,37 +2,148 @@
 # usage: test.sh <apk> <outdir> [taps] [expect]
 APK="$1"; OUT="$2"; TAPS="$3"; EXPECT="$4"
 mkdir -p "$OUT"; R="$OUT/report.md"; : > "$R"
+FAILS=0; WARNS=0
 say(){ echo "$*" | tee -a "$R"; }
-shot(){ adb exec-out screencap -p > "$OUT/$1.png"; convert "$OUT/$1.png" -resize 360x "$OUT/$1.png" 2>/dev/null; }
+ok(){ say "| ✅ | $1 | $2 |"; }
+warn(){ say "| ⚠️ | $1 | $2 |"; WARNS=$((WARNS+1)); }
+bad(){ say "| ❌ | $1 | $2 |"; FAILS=$((FAILS+1)); }
+shot(){ adb exec-out screencap -p > "$OUT/$1.png" 2>/dev/null; convert "$OUT/$1.png" -resize 360x "$OUT/$1.png" 2>/dev/null; }
 dump(){ rm -f /tmp/ui.xml; for k in 1 2 3; do adb shell rm -f /sdcard/ui.xml; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml /tmp/ui.xml >/dev/null 2>&1 && break; sleep 1; done; }
-AAPT=$(ls "$ANDROID_HOME"/build-tools/*/aapt | tail -1)
-PKG=$($AAPT dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
-say "## Test report for \`$PKG\`"
+crashes(){ adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3; }
+focused(){ adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG"; }
+launch(){ adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; }
+BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1); AAPT="$BT/aapt"
+BADGE=$($AAPT dump badging "$APK" 2>/dev/null)
+PKG=$(echo "$BADGE" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")
+LABEL=$(echo "$BADGE" | sed -n "s/^application-label:'\(.*\)'/\1/p" | head -1)
+say "# APK Test Report: ${LABEL:-$PKG}"
+say ""
+say "\`$PKG\`"
+say ""
+say "| | Check | Result |"
+say "|---|---|---|"
+
+# ---------- 1. Static analysis ----------
+VN=$(echo "$BADGE" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
+VC=$(echo "$BADGE" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p" | head -1)
+MIN=$(echo "$BADGE" | sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p")
+TGT=$(echo "$BADGE" | sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p")
+SIZE=$(du -k "$APK" | cut -f1)
+ok "Version" "${VN:-?} (code ${VC:-?}), size $((SIZE/1024)).$(( (SIZE%1024)*10/1024 )) MB"
+ok "Android versions" "minSdk ${MIN:-?}, targetSdk ${TGT:-?}"
+if [ -n "$TGT" ] && [ "$TGT" -lt 33 ]; then warn "Target SDK" "targetSdk $TGT is old. Google Play needs 34 or higher for new apps."; fi
+if echo "$BADGE" | grep -q "application-debuggable"; then warn "Debuggable" "APK is a debug build. Fine for testing, not for release."; else ok "Debuggable" "release build"; fi
+ABIS=$(echo "$BADGE" | sed -n "s/^native-code: *//p")
+[ -n "$ABIS" ] && ok "Native code" "$ABIS" || ok "Native code" "none (runs on every CPU)"
+PERMS=$(echo "$BADGE" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sed 's/android.permission.//')
+RISKY=$(echo "$PERMS" | grep -E "CAMERA|RECORD_AUDIO|READ_CONTACTS|READ_SMS|SEND_SMS|READ_CALL_LOG|ACCESS_FINE_LOCATION|ACCESS_BACKGROUND_LOCATION|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE|MANAGE_EXTERNAL_STORAGE|SYSTEM_ALERT_WINDOW|REQUEST_INSTALL_PACKAGES|BIND_ACCESSIBILITY_SERVICE|QUERY_ALL_PACKAGES" | tr '\n' ' ')
+NP=$(echo "$PERMS" | grep -c .)
+[ -z "$RISKY" ] && ok "Permissions" "$NP declared, none sensitive" || warn "Permissions" "$NP declared. Sensitive: $RISKY"
+echo "$PERMS" | grep -q INTERNET && ok "Internet" "app can use the network" || ok "Internet" "no internet permission"
+SIG=$("$BT/apksigner" verify --print-certs "$APK" 2>&1 | head -3 | tr '\n' ' ')
+if echo "$SIG" | grep -qi "Android Debug"; then warn "Signature" "signed with the Android debug key"
+elif echo "$SIG" | grep -qi "DOES NOT VERIFY\|ERROR"; then bad "Signature" "invalid signature"
+else ok "Signature" "valid"; fi
+
+# ---------- 2. Install ----------
 adb logcat -c
-if ! adb install -r "$APK" >/dev/null 2>&1; then say "**RESULT: FAIL** - the APK did not install"; exit 0; fi
-say "- Installed OK"
-adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 7
-shot 1-opened
-FG=$(adb shell dumpsys window | grep -c "mCurrentFocus.*$PKG")
-[ "$FG" = "0" ] && say "- WARNING: app did not appear on screen" || say "- App opened on screen"
-VERDICT=""
+if ! adb install -r "$APK" >/tmp/inst.txt 2>&1; then bad "Install" "$(tr '\n' ' ' < /tmp/inst.txt | cut -c1-160)"; say ""; say "**RESULT: FAIL**"; exit 0; fi
+ok "Install" "installed on Android 14 emulator"
+
+# ---------- 3. Launch ----------
+ACT=$(adb shell cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$PKG" | tail -1 | tr -d '\r')
+adb shell am force-stop "$PKG"; sleep 1
+WT=$(adb shell am start -W -n "$ACT" 2>/dev/null | tr -d '\r')
+TT=$(echo "$WT" | sed -n 's/.*TotalTime: *\([0-9]*\).*/\1/p')
+sleep 6; shot 01-opened
+if [ "$(focused)" = "0" ]; then bad "Opens" "app did not appear on screen"; else ok "Opens" "visible on screen"; fi
+if [ -n "$TT" ]; then
+  if [ "$TT" -gt 3000 ]; then warn "Cold start" "${TT} ms (slow)"; else ok "Cold start" "${TT} ms"; fi
+fi
+MEM=$(adb shell dumpsys meminfo "$PKG" | grep -m1 "TOTAL" | awk '{for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/){print $i; exit}}')
+[ -n "$MEM" ] && { [ "$MEM" -gt 400000 ] && warn "Memory" "$((MEM/1024)) MB used at start (high)" || ok "Memory" "$((MEM/1024)) MB used at start"; }
+[ -n "$(crashes)" ] && bad "Startup crash" "$(crashes | head -1 | cut -c1-150)"
+
+# ---------- 4. Accessibility quick scan ----------
+dump
+if [ -s /tmp/ui.xml ]; then
+  A11Y=$(python3 - <<'PY'
+import re,xml.etree.ElementTree as ET
+t=ET.parse('/tmp/ui.xml'); n=0;tot=0
+for e in t.iter('node'):
+    if e.get('clickable')=='true':
+        tot+=1
+        if not e.get('text') and not e.get('content-desc'):
+            # a clickable container may hold labelled children
+            if not any(c.get('text') or c.get('content-desc') for c in e.iter('node') if c is not e): n+=1
+print(f"{n} {tot}")
+PY
+)
+  set -- $A11Y
+  [ "$1" -gt 0 ] && warn "Accessibility" "$1 of $2 tappable items have no label for screen readers" || ok "Accessibility" "all $2 tappable items are labelled"
+else
+  ok "Accessibility" "skipped (screen keeps changing)"
+fi
+
+# ---------- 5. Optional scripted taps ----------
 if [ -n "$TAPS" ]; then
   for t in $TAPS; do
-    if [ "${t#type:}" != "$t" ]; then adb shell input text "${t#type:}"; say "- typed ${t#type:}"; sleep 1; continue; fi
+    if [ "${t#type:}" != "$t" ]; then adb shell input text "${t#type:}"; sleep 1; continue; fi
     t="${t//_/ }"
     dump; xy=""; [ -s /tmp/ui.xml ] && xy=$(python3 scripts/tap.py /tmp/ui.xml "^$(printf '%s' "$t" | sed 's/[][\.*^$+?(){}|/]/\\&/g')$")
-    if [ -n "$xy" ]; then adb shell input tap $xy; say "- tapped \"$t\""; else say "- could not find \"$t\" on screen"; fi
+    if [ -n "$xy" ]; then adb shell input tap $xy; else warn "Scripted tap" "could not find \"$t\" on screen"; fi
     sleep 1
   done
-  shot 2-after-taps; dump
+  shot 02-after-taps; dump
   if [ -n "$EXPECT" ]; then
     EXPECT="${EXPECT//_/ }"
-    if [ ! -s /tmp/ui.xml ]; then say "- Could not read the screen (it keeps changing). Look at the screenshot."
-    elif grep -q "text=\"$EXPECT\"" /tmp/ui.xml; then say "- Found expected text \"$EXPECT\"";
-    else say "- Expected text \"$EXPECT\" NOT found"; VERDICT="FAIL"; fi
-  fi
+    if [ ! -s /tmp/ui.xml ]; then warn "Expected text" "could not read the screen, check 02-after-taps.png"
+    elif grep -q "text=\"$EXPECT\"" /tmp/ui.xml; then ok "Expected text" "found \"$EXPECT\" after your taps"
+    else bad "Expected text" "\"$EXPECT\" not found after your taps"; fi
+  else ok "Scripted taps" "ran without problems"; fi
 fi
-adb shell monkey -p "$PKG" --throttle 100 -s 11 300 >/dev/null 2>&1
-CR=$(adb logcat -d | grep -E "FATAL EXCEPTION|ANR in $PKG" | head -3)
-if [ -n "$CR" ]; then say "- CRASH: $(echo "$CR" | head -1 | cut -c1-180)"; VERDICT="FAIL"; else say "- Survived 300 random taps, no crash"; fi
-[ -z "$VERDICT" ] && say "**RESULT: PASS**" || say "**RESULT: FAIL**"
+
+# ---------- 6. Screen variations ----------
+variant(){ # name, setup-cmds, shotname
+  adb logcat -c; eval "$2"; sleep 4; launch; sleep 3; shot "$3"
+  if [ -n "$(crashes)" ]; then bad "$1" "crashed: $(crashes | head -1 | cut -c1-120)"
+  elif [ "$(focused)" = "0" ]; then warn "$1" "app not in front afterwards"
+  else ok "$1" "no crash, app still showing"; fi
+}
+variant "Small phone screen" "adb shell wm size 480x800; adb shell wm density 240" 03-small
+adb shell wm size reset; adb shell wm density reset
+variant "Tablet-size screen" "adb shell wm size 1600x2560; adb shell wm density 320" 04-tablet
+adb shell wm size reset; adb shell wm density reset
+variant "Landscape" "adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1" 05-landscape
+adb shell settings put system user_rotation 0
+variant "Dark mode" "adb shell cmd uimode night yes" 06-dark
+adb shell cmd uimode night no
+variant "Large text (200%)" "adb shell settings put system font_scale 2.0" 07-bigtext
+adb shell settings put system font_scale 1.0
+sleep 2
+
+# ---------- 7. Lifecycle ----------
+adb logcat -c
+adb shell input keyevent KEYCODE_HOME; sleep 3; launch; sleep 3
+if [ -n "$(crashes)" ]; then bad "Background and resume" "crashed when coming back"; else ok "Background and resume" "survives going to Home and back"; fi
+adb logcat -c
+adb shell pm clear "$PKG" >/dev/null 2>&1; sleep 1; launch; sleep 6; shot 08-fresh
+if [ -n "$(crashes)" ]; then bad "Fresh data start" "crashes after clearing data"; elif [ "$(focused)" = "0" ]; then warn "Fresh data start" "did not open after clearing data"; else ok "Fresh data start" "opens fine with no saved data (first-run)"; fi
+
+# ---------- 8. Stress ----------
+adb logcat -c; launch; sleep 3
+adb shell monkey -p "$PKG" --throttle 80 --pct-syskeys 0 -s 11 600 >/tmp/monkey.txt 2>&1
+CR=$(crashes)
+if [ -n "$CR" ]; then bad "Stress test (600 random taps)" "crashed: $(echo "$CR" | head -1 | cut -c1-150)"
+else ok "Stress test (600 random taps)" "no crash, no freeze"; fi
+shot 09-after-stress
+ERRS=$(adb logcat -d -v brief *:E | grep -iE "$PKG|AndroidRuntime" | head -5 | cut -c1-170)
+[ -n "$ERRS" ] && { say ""; say "<details><summary>Error lines from the app log</summary>"; say ""; say '```'; say "$ERRS"; say '```'; say "</details>"; }
+
+# ---------- contact sheet ----------
+montage "$OUT"/0*.png -tile 5x -geometry 220x+6+6 -background '#101418' "$OUT/overview.png" 2>/dev/null
+
+say ""
+if [ "$FAILS" -gt 0 ]; then say "## RESULT: FAIL ($FAILS problem(s), $WARNS warning(s))"
+elif [ "$WARNS" -gt 0 ]; then say "## RESULT: PASS with $WARNS warning(s)"
+else say "## RESULT: PASS"; fi
