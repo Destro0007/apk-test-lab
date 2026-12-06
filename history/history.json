@@ -76,5 +76,18 @@
   "cold_ms": 2145,
   "mem_mb": 76,
   "size_mb": 3.0
+ },
+ {
+  "run": "47633379185",
+  "time": "2026-12-06 09:42",
+  "api": "34",
+  "app": "Cartoon Studio",
+  "version": "2.0",
+  "result": "WARN",
+  "fails": 0,
+  "warns": 36,
+  "cold_ms": 1997,
+  "mem_mb": 75,
+  "size_mb": 3.0
  }
 ]
