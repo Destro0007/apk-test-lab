@@ -154,5 +154,31 @@
   "cold_ms": 796,
   "mem_mb": 71,
   "size_mb": 34.6
+ },
+ {
+  "run": "51750781389",
+  "time": "2026-12-25 08:01",
+  "api": "29",
+  "app": "Sommelier Quest",
+  "version": "3.1",
+  "result": "WARN",
+  "fails": 0,
+  "warns": 4,
+  "cold_ms": 899,
+  "mem_mb": 90,
+  "size_mb": 34.6
+ },
+ {
+  "run": "51750781389",
+  "time": "2026-12-25 08:01",
+  "api": "34",
+  "app": "Sommelier Quest",
+  "version": "3.1",
+  "result": "WARN",
+  "fails": 0,
+  "warns": 4,
+  "cold_ms": 1190,
+  "mem_mb": 72,
+  "size_mb": 34.6
  }
 ]
